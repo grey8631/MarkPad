@@ -10,6 +10,7 @@
 ![Milkdown](https://img.shields.io/badge/Milkdown-Crepe-4B5563)
 ![Windows Binary](https://img.shields.io/badge/Windows-~7.7%20MB-0078D6?logo=windows&logoColor=white)
 ![License](https://img.shields.io/badge/License-MIT-green)
+![Built with Gemini 4 Neon](https://img.shields.io/badge/Built%20with-Google%20Antigravity%20%7C%20Gemini%204%20Neon-4285F4?logo=google&logoColor=white)
 
 **MarkPad** 是一款面向 Windows 的轻量级桌面文本与 Markdown 编辑器。它融合了 **Notepad++ 风格的代码/纯文本编辑能力**（多标签页、语法高亮、正则查找替换、编码识别与转换、大文件分块查看）和 **Typora 风格的所见即所得 Markdown 体验**（即时渲染、分栏实时同步、大纲跳转），单文件 Release 产物仅约 **7.69 MB**。
 
@@ -170,6 +171,12 @@ npx tauri build --no-bundle
 - [ ] Windows 右键菜单与 `.md` 默认关联集成
 - [ ] 更多编辑器主题与字体设置
 - [ ] 大文件流式直接编辑与另存
+
+---
+
+## 开发说明 / Built With AI
+
+本项目在 **Google Antigravity** 中由 **Gemini 4 Neon（High）** 协作完成需求规划、Rust 后端与 React/TypeScript 前端开发、单元测试及打包发布。
 
 ---
 
