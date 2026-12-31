@@ -1,7 +1,7 @@
 # MarkPad
 
-> **Notepad++ 的轻量快速 × Typora 的所见即所得**  
-> Lightweight Notepad++ & Typora hybrid desktop editor built with Tauri 2 + WebView2.
+> **轻量级代码记事本 × 所见即所得 Markdown 编辑器**  
+> Lightweight desktop text, code & WYSIWYG Markdown editor built with Tauri 2 + WebView2.
 
 ![Tauri 2](https://img.shields.io/badge/Tauri-2.x-24C8DB?logo=tauri&logoColor=white)
 ![React 18](https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=white)
@@ -12,18 +12,18 @@
 ![License](https://img.shields.io/badge/License-MIT-green)
 ![Built with Gemini 4 Neon](https://img.shields.io/badge/Built%20with-Google%20Antigravity%20%7C%20Gemini%204%20Neon-4285F4?logo=google&logoColor=white)
 
-**MarkPad** 是一款面向 Windows 的轻量级桌面文本与 Markdown 编辑器。它融合了 **Notepad++ 风格的代码/纯文本编辑能力**（多标签页、语法高亮、正则查找替换、编码识别与转换、大文件分块查看）和 **Typora 风格的所见即所得 Markdown 体验**（即时渲染、分栏实时同步、大纲跳转），单文件 Release 产物仅约 **7.69 MB**。
+**MarkPad** 是一款面向 Windows 的轻量级桌面文本与 Markdown 编辑器。它融合了 **高效的代码/纯文本记事本能力**（多标签页、语法高亮、正则查找替换、编码识别与转换、大文件分块查看）和 **流畅的所见即所得 Markdown 写作体验**（即时渲染、分栏实时同步、大纲跳转），单文件 Release 产物仅约 **7.69 MB**。
 
 ---
 
 ## 核心特性 / Features
 
 ### 1. 三模式无缝切换（`Ctrl+/`）
-- **即时渲染模式（WYSIWYG）**：基于 `@milkdown/crepe` 实现类似 Typora 的所见即所得编辑体验，支持标题、列表、表格、任务清单、代码块、`/` 快捷命令，以及 KaTeX 数学公式与 Mermaid 图表。
+- **即时渲染模式（WYSIWYG）**：基于 `@milkdown/crepe` 实现所见即所得的即时渲染编辑体验，支持标题、列表、表格、任务清单、代码块、`/` 快捷命令，以及 KaTeX 数学公式与 Mermaid 图表。
 - **左右分栏预览（Split）**：左侧 CodeMirror 6 源码编辑，右侧 `markdown-it` + `highlight.js` 实时渲染，支持可拖拽分栏比例与双向滚动同步。
 - **纯源码 / 记事本模式（Source）**：打开 `.txt`、`.c`、`.h`、`.cpp`、`.log` 等非 Markdown 文件时自动进入该模式，专注于高速代码与文本编辑。
 
-### 2. Notepad++ 级代码与文本编辑
+### 2. 高效代码与纯文本编辑
 - **多标签页管理**：支持新建/关闭标签页、鼠标中键关闭、未保存状态提示、拖拽文件进窗口直接打开、命令行参数启动（`markpad.exe path\to\file.md`）。
 - **语法高亮与编辑增强**：内置行号、当前行高亮、代码折叠、括号匹配与自动补全、自动换行开关（`Alt+Z`）、亮色/暗色双主题切换。
 - **13 种语言支持**：`Markdown`、`Plain Text`、`C`、`C++`、`JavaScript`、`TypeScript`、`Python`、`Rust`、`JSON`、`HTML`、`CSS`、`XML`、`SQL`（右下角状态栏可随时切换）。
@@ -51,7 +51,7 @@
 
 ## 轻量对比 / Benchmark Overview
 
-| 对比项 | MarkPad（当前版本） | 原版 Notepad++（纯 C++） | Typora / VS Code（Electron） |
+| 对比项 | MarkPad（当前版本） | 原生 C++ 纯文本编辑器 | 常见 Electron 架构编辑器 |
 | :--- | :--- | :--- | :--- |
 | **程序体积** | **7.69 MB**（单文件 `.exe`） | ~15 MB | ~80–150 MB |
 | **实际内存** | 主进程 ~29 MB + WebView2 子进程，**合计约 80–180 MB** | ~15–30 MB | ~200–500 MB+ |
@@ -165,7 +165,7 @@ npx tauri build --no-bundle
 
 ## 后续计划 / Roadmap
 
-- [ ] 会话与未保存草稿自动恢复（类似 Notepad++ 关闭后重新打开仍在）
+- [ ] 会话与未保存草稿自动恢复（关闭后重新打开保留未保存内容）
 - [ ] 跨文件全文搜索（Find in Files）
 - [ ] 导出为 PDF / 独立 HTML
 - [ ] Windows 右键菜单与 `.md` 默认关联集成

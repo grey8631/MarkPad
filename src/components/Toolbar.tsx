@@ -96,7 +96,7 @@ export function Toolbar({
           className={`mode-btn${viewMode === 'wysiwyg' ? ' active' : ''}`}
           onClick={() => onChangeViewMode('wysiwyg')}
           disabled={mdDisabled}
-          title={mdDisabled ? '仅普通大小的 Markdown 文件支持即时渲染' : 'Typora 即时渲染'}
+          title={mdDisabled ? '仅普通大小的 Markdown 文件支持即时渲染' : '所见即所得即时渲染'}
         >
           <Eye size={13} />
           <span>即时渲染</span>
@@ -113,7 +113,7 @@ export function Toolbar({
         <button
           className={`mode-btn${viewMode === 'source' ? ' active' : ''}`}
           onClick={() => onChangeViewMode('source')}
-          title="Notepad++ 源码编辑"
+          title="纯源码 / 代码编辑"
         >
           <Code2 size={13} />
           <span>源码</span>
