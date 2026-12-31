@@ -45,6 +45,7 @@ pub fn run() {
             windows_integration::get_windows_integration_status,
             windows_integration::set_context_menu_integration,
             windows_integration::set_file_association,
+            windows_integration::list_system_fonts,
         ])
         .run(tauri::generate_context!())
         .expect("error while running MarkPad");

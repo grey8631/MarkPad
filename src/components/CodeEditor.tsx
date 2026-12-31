@@ -508,7 +508,7 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(
     const typoTheme = (fs: number, lh: number, ff: string) =>
       EditorView.theme({
         '&': { fontSize: `${fs}px`, fontFamily: ff },
-        '.cm-content': { lineHeight: String(lh) },
+        '.cm-content, .cm-scroller': { fontFamily: ff, lineHeight: String(lh) },
       });
 
     useEffect(() => {

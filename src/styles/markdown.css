@@ -120,7 +120,7 @@
 }
 
 .markdown-preview code {
-  font-family: 'Cascadia Code', 'JetBrains Mono', 'Consolas', monospace;
+  font-family: var(--editor-font-family, 'Cascadia Code', 'JetBrains Mono', 'Consolas', monospace);
   font-size: 0.9em;
   background: var(--code-bg);
   border: 1px solid var(--code-border);
@@ -239,9 +239,9 @@
   --crepe-color-hover: var(--bg-hover);
   --crepe-color-selected: var(--accent-soft);
   --crepe-color-inline-area: var(--code-bg);
-  --crepe-font-title: 'Segoe UI', 'Microsoft YaHei UI', 'Microsoft YaHei', sans-serif;
-  --crepe-font-default: 'Segoe UI', 'Microsoft YaHei UI', 'Microsoft YaHei', sans-serif;
-  --crepe-font-code: 'Cascadia Code', 'JetBrains Mono', 'Consolas', monospace;
+  --crepe-font-title: var(--prose-font-family, 'Segoe UI', 'Microsoft YaHei UI', 'Microsoft YaHei', sans-serif);
+  --crepe-font-default: var(--prose-font-family, 'Segoe UI', 'Microsoft YaHei UI', 'Microsoft YaHei', sans-serif);
+  --crepe-font-code: var(--editor-font-family, 'Cascadia Code', 'JetBrains Mono', 'Consolas', monospace);
 }
 
 .wysiwyg-host .milkdown .ProseMirror {

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { X } from 'lucide-react';
 import {
+  DEFAULT_EDITOR_SETTINGS,
   THEME_OPTIONS,
   type EditorSettings,
   type IntegrationStatus,
@@ -15,6 +16,35 @@ interface SettingsModalProps {
   onClose: () => void;
 }
 
+const CODE_FONT_PRESETS: { label: string; value: string }[] = [
+  { label: '默认等宽组合 (Cascadia / Consolas)', value: DEFAULT_EDITOR_SETTINGS.editorFontFamily },
+  { label: 'Consolas', value: "'Consolas', 'Microsoft YaHei Mono', monospace" },
+  { label: 'Cascadia Code', value: "'Cascadia Code', 'Consolas', monospace" },
+  { label: 'Courier New', value: "'Courier New', monospace" },
+  { label: '微软雅黑 (Microsoft YaHei)', value: "'Microsoft YaHei', sans-serif" },
+  { label: '新宋体 (NSimSun)', value: "'NSimSun', 'SimSun', monospace" },
+  { label: '楷体 (KaiTi)', value: "'KaiTi', serif" },
+  { label: '仿宋 (FangSong)', value: "'FangSong', serif" },
+  { label: '黑体 (SimHei)', value: "'SimHei', sans-serif" },
+];
+
+const PROSE_FONT_PRESETS: { label: string; value: string }[] = [
+  { label: '默认无衬线 (Segoe UI / 微软雅黑)', value: DEFAULT_EDITOR_SETTINGS.proseFontFamily },
+  { label: '微软雅黑 (Microsoft YaHei)', value: "'Microsoft YaHei', sans-serif" },
+  { label: '宋体 (SimSun)', value: "'SimSun', serif" },
+  { label: '楷体 (KaiTi)', value: "'KaiTi', serif" },
+  { label: '仿宋 (FangSong)', value: "'FangSong', serif" },
+  { label: '黑体 (SimHei)', value: "'SimHei', sans-serif" },
+  { label: 'Segoe UI', value: "'Segoe UI', 'Microsoft YaHei', sans-serif" },
+  { label: 'Georgia 衬线体', value: "'Georgia', 'SimSun', serif" },
+  { label: 'Times New Roman', value: "'Times New Roman', 'SimSun', serif" },
+];
+
+function cssFontForSystemName(name: string): string {
+  const escaped = name.replace(/'/g, "\\'");
+  return `'${escaped}', 'Microsoft YaHei', sans-serif`;
+}
+
 export function SettingsModal({
   open,
   settings,
@@ -23,6 +53,7 @@ export function SettingsModal({
   onClose,
 }: SettingsModalProps) {
   const [tab, setTab] = useState<'appearance' | 'editor' | 'windows'>('appearance');
+  const [systemFonts, setSystemFonts] = useState<string[]>([]);
   const [winStatus, setWinStatus] = useState<IntegrationStatus>({
     contextMenu: false,
     assocMd: false,
@@ -34,7 +65,12 @@ export function SettingsModal({
     invoke<IntegrationStatus>('get_windows_integration_status')
       .then(setWinStatus)
       .catch(() => {});
-  }, [open]);
+    if (systemFonts.length === 0) {
+      invoke<string[]>('list_system_fonts')
+        .then(setSystemFonts)
+        .catch(() => {});
+    }
+  }, [open, systemFonts.length]);
 
   if (!open) return null;
 
@@ -65,10 +101,18 @@ export function SettingsModal({
     }
   };
 
+  const hasCustomEditorFont =
+    !CODE_FONT_PRESETS.some((p) => p.value === settings.editorFontFamily) &&
+    !systemFonts.some((name) => cssFontForSystemName(name) === settings.editorFontFamily);
+
+  const hasCustomProseFont =
+    !PROSE_FONT_PRESETS.some((p) => p.value === settings.proseFontFamily) &&
+    !systemFonts.some((name) => cssFontForSystemName(name) === settings.proseFontFamily);
+
   return (
     <div
       className="modal-backdrop"
-      style={{ paddingTop: 72 }}
+      style={{ paddingTop: 64 }}
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -91,7 +135,7 @@ export function SettingsModal({
             className={`sidebar-tab${tab === 'appearance' ? ' active' : ''}`}
             onClick={() => setTab('appearance')}
           >
-            外观与主题
+            外观与字体
           </button>
           <button
             className={`sidebar-tab${tab === 'editor' ? ' active' : ''}`}
@@ -178,21 +222,93 @@ export function SettingsModal({
               </div>
 
               <div className="settings-field">
-                <label className="settings-label">代码 / 等宽字体</label>
-                <input
-                  className="find-input"
+                <div className="settings-row">
+                  <label className="settings-label">代码 / TXT 记事本字体</label>
+                  <button
+                    className="find-action-btn"
+                    style={{ height: 22, fontSize: 11 }}
+                    onClick={() => onChange({ editorFontFamily: DEFAULT_EDITOR_SETTINGS.editorFontFamily })}
+                  >
+                    恢复默认
+                  </button>
+                </div>
+                <select
+                  className="diff-select"
+                  style={{ width: '100%' }}
                   value={settings.editorFontFamily}
                   onChange={(e) => onChange({ editorFontFamily: e.target.value })}
-                />
+                >
+                  <optgroup label="常用推荐">
+                    {CODE_FONT_PRESETS.map((p) => (
+                      <option key={`code-${p.label}`} value={p.value}>
+                        {p.label}
+                      </option>
+                    ))}
+                  </optgroup>
+                  {systemFonts.length > 0 && (
+                    <optgroup label={`本机系统字体（${systemFonts.length}）`}>
+                      {systemFonts.map((name) => (
+                        <option key={`sys-code-${name}`} value={cssFontForSystemName(name)}>
+                          {name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                  {hasCustomEditorFont && (
+                    <option value={settings.editorFontFamily}>自定义：{settings.editorFontFamily}</option>
+                  )}
+                </select>
+                <div
+                  className="font-preview-box"
+                  style={{ fontFamily: settings.editorFontFamily, fontSize: settings.fontSize }}
+                >
+                  const msg = "你好 MarkPad 0123456789"; // preview
+                </div>
               </div>
 
               <div className="settings-field">
-                <label className="settings-label">Markdown 正文字体</label>
-                <input
-                  className="find-input"
+                <div className="settings-row">
+                  <label className="settings-label">Markdown 正文字体</label>
+                  <button
+                    className="find-action-btn"
+                    style={{ height: 22, fontSize: 11 }}
+                    onClick={() => onChange({ proseFontFamily: DEFAULT_EDITOR_SETTINGS.proseFontFamily })}
+                  >
+                    恢复默认
+                  </button>
+                </div>
+                <select
+                  className="diff-select"
+                  style={{ width: '100%' }}
                   value={settings.proseFontFamily}
                   onChange={(e) => onChange({ proseFontFamily: e.target.value })}
-                />
+                >
+                  <optgroup label="常用推荐">
+                    {PROSE_FONT_PRESETS.map((p) => (
+                      <option key={`prose-${p.label}`} value={p.value}>
+                        {p.label}
+                      </option>
+                    ))}
+                  </optgroup>
+                  {systemFonts.length > 0 && (
+                    <optgroup label={`本机系统字体（${systemFonts.length}）`}>
+                      {systemFonts.map((name) => (
+                        <option key={`sys-prose-${name}`} value={cssFontForSystemName(name)}>
+                          {name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                  {hasCustomProseFont && (
+                    <option value={settings.proseFontFamily}>自定义：{settings.proseFontFamily}</option>
+                  )}
+                </select>
+                <div
+                  className="font-preview-box"
+                  style={{ fontFamily: settings.proseFontFamily, fontSize: settings.fontSize + 1 }}
+                >
+                  春江潮水连海平 · Markdown Live Font Preview 2026
+                </div>
               </div>
             </>
           )}

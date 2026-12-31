@@ -116,6 +116,67 @@ mod win {
         }
         Ok(())
     }
+
+    fn clean_font_name(raw: &str) -> Vec<String> {
+        let mut s = raw.trim().to_string();
+        for suffix in [" (TrueType)", " (OpenType)", " (All res)", " (Raster)"] {
+            if s.ends_with(suffix) {
+                s = s[..s.len() - suffix.len()].to_string();
+            }
+        }
+        let mut out = Vec::new();
+        for part in s.split('&') {
+            let mut name = part.trim().to_string();
+            for style in [
+                " Bold Italic",
+                " Semibold Italic",
+                " Semilight Italic",
+                " Light Italic",
+                " Medium Italic",
+                " Bold",
+                " Italic",
+                " Regular",
+                " Semibold",
+                " Semilight",
+                " Light",
+                " Medium",
+                " Oblique",
+            ] {
+                if name.ends_with(style) {
+                    name = name[..name.len() - style.len()].trim().to_string();
+                }
+            }
+            if !name.is_empty() && !name.starts_with('@') {
+                out.push(name);
+            }
+        }
+        out
+    }
+
+    pub fn list_fonts() -> Vec<String> {
+        use std::collections::BTreeSet;
+        let mut fonts = BTreeSet::new();
+        let keys = [
+            (
+                RegKey::predef(HKEY_LOCAL_MACHINE),
+                r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts",
+            ),
+            (
+                RegKey::predef(HKEY_CURRENT_USER),
+                r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts",
+            ),
+        ];
+        for (root, path) in keys {
+            if let Ok(key) = root.open_subkey(path) {
+                for item in key.enum_values().flatten() {
+                    for name in clean_font_name(&item.0) {
+                        fonts.insert(name);
+                    }
+                }
+            }
+        }
+        fonts.into_iter().collect()
+    }
 }
 
 #[tauri::command]
@@ -157,5 +218,27 @@ pub fn set_file_association(ext: String, enable: bool) -> Result<(), String> {
     {
         let _ = (ext, enable);
         Err("仅 Windows 支持文件关联集成".to_string())
+    }
+}
+
+#[tauri::command]
+pub fn list_system_fonts() -> Vec<String> {
+    #[cfg(target_os = "windows")]
+    {
+        return win::list_fonts();
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        Vec::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn test_list_system_fonts_non_empty() {
+        let fonts = super::list_system_fonts();
+        assert!(!fonts.is_empty());
     }
 }

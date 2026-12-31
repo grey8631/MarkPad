@@ -382,6 +382,7 @@ export function MenuBar({
                   <Item label="放大字体" shortcut="Ctrl+=" onClick={() => run(actions.onZoomIn)} />
                   <Item label="缩小字体" shortcut="Ctrl+-" onClick={() => run(actions.onZoomOut)} />
                   <Item label="重置缩放 (100%)" shortcut="Ctrl+0" onClick={() => run(actions.onZoomReset)} />
+                  <Item label="字体与外观设置…" shortcut="Ctrl+," onClick={() => run(actions.onOpenSettings)} />
                   <Sep />
                   <div className="menu-section-title">切换主题</div>
                   {THEME_OPTIONS.map((opt) => (
