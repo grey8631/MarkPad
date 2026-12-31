@@ -10,7 +10,7 @@
 ![CodeMirror 6](https://img.shields.io/badge/CodeMirror-6-D30707)
 ![Milkdown](https://img.shields.io/badge/Milkdown-Crepe-4B5563)
 ![Windows Binary](https://img.shields.io/badge/Windows-~8%20MB-0078D6?logo=windows&logoColor=white)
-![License](https://img.shields.io/badge/License-MIT-green)
+![License](https://img.shields.io/badge/License-MITNC--1.0%20(MIT%20%2B%20NO%20CLAUDE)-E11D48)
 ![Built with Gemini 4 Neon](https://img.shields.io/badge/Built%20with-Google%20Antigravity%20%7C%20Gemini%204%20Neon-4285F4?logo=google&logoColor=white)
 
 **MarkPad** 是一款面向 Windows 的轻量级桌面文本、代码与 Markdown 编辑器。它融合了 **高效的代码/纯文本记事本能力**（多标签页、20 种语言高亮、跨文件正则搜索与替换、编码识别转换、Diff 对比、宏录制、会话草稿恢复）和 **流畅的所见即所得 Markdown 写作体验**（即时渲染、行锚点精确同步分栏、粘贴截图自动存图、导出 HTML/PDF）。程序界面会**自动根据当前文件格式动态显隐功能**，单文件仅约 **8 MB**。
@@ -214,4 +214,4 @@ npx tauri build --bundles nsis
 
 ## 开源协议 / License
 
-本项目采用 [MIT License](./LICENSE) 协议开源。
+本项目采用 **[MIT + NO CLAUDE License (MITNC-1.0)](./LICENSE)**（`LicenseRef-MITNC-1.0`）协议发布：对除 Anthropic 及其关联方以外的所有个人与组织授予标准 MIT 权限。
