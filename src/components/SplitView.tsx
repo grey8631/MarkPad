@@ -7,7 +7,7 @@ import {
   useState,
 } from 'react';
 import { CodeEditor, type CodeEditorHandle } from './CodeEditor';
-import type { LanguageId, SearchState, ThemeMode } from '../types/editor';
+import type { LanguageId, MacroStep, SearchState, ThemeMode } from '../types/editor';
 import { renderMarkdown } from '../utils/markdown';
 
 export interface SplitViewHandle {
@@ -17,16 +17,55 @@ export interface SplitViewHandle {
 
 interface SplitViewProps {
   value: string;
+  docPath: string | null;
   language: LanguageId;
   theme: ThemeMode;
+  fontSize: number;
+  tabSize: number;
+  insertSpaces: boolean;
+  lineHeight: number;
+  fontFamily: string;
   wordWrap: boolean;
+  showWhitespace: boolean;
+  focusMode: boolean;
+  typewriterMode: boolean;
   readOnly: boolean;
+  bookmarks: number[];
   onChange: (value: string) => void;
   onCursorChange: (line: number, col: number, selectionLen: number) => void;
+  onBookmarksChange: (lines: number[]) => void;
+  onPasteImage?: (base64: string, ext: string) => Promise<string | null>;
+  onRecordMacro?: (step: MacroStep) => void;
+  onToggleTaskLine: (lineNumber: number, checked: boolean) => void;
 }
 
 export const SplitView = forwardRef<SplitViewHandle, SplitViewProps>(
-  ({ value, language, theme, wordWrap, readOnly, onChange, onCursorChange }, ref) => {
+  (
+    {
+      value,
+      docPath,
+      language,
+      theme,
+      fontSize,
+      tabSize,
+      insertSpaces,
+      lineHeight,
+      fontFamily,
+      wordWrap,
+      showWhitespace,
+      focusMode,
+      typewriterMode,
+      readOnly,
+      bookmarks,
+      onChange,
+      onCursorChange,
+      onBookmarksChange,
+      onPasteImage,
+      onRecordMacro,
+      onToggleTaskLine,
+    },
+    ref,
+  ) => {
     const [ratio, setRatio] = useState(50);
     const [dragging, setDragging] = useState(false);
     const containerRef = useRef<HTMLDivElement>(null);
@@ -35,37 +74,85 @@ export const SplitView = forwardRef<SplitViewHandle, SplitViewProps>(
     const syncingFromRef = useRef<'code' | 'preview' | null>(null);
     const syncTimerRef = useRef<number | null>(null);
 
-    const renderedHtml = useMemo(() => renderMarkdown(value), [value]);
+    const renderedHtml = useMemo(() => renderMarkdown(value, docPath), [value, docPath]);
 
     const releaseSyncSoon = () => {
       if (syncTimerRef.current) window.clearTimeout(syncTimerRef.current);
       syncTimerRef.current = window.setTimeout(() => {
         syncingFromRef.current = null;
-      }, 60);
+      }, 70);
     };
 
+    // Line-anchored scroll sync from CodeMirror -> Preview
     const handleCodeScroll = useCallback((scrollRatio: number) => {
       if (syncingFromRef.current === 'preview') return;
       const preview = previewRef.current;
-      if (!preview) return;
+      const code = codeRef.current;
+      if (!preview || !code) return;
       syncingFromRef.current = 'code';
-      const max = preview.scrollHeight - preview.clientHeight;
-      if (max > 0) {
-        preview.scrollTop = scrollRatio * max;
+
+      const topLine = code.getTopVisibleLine();
+      const blocks = preview.querySelectorAll<HTMLElement>('[data-line]');
+      let best: HTMLElement | null = null;
+      for (const el of Array.from(blocks)) {
+        const ln = Number(el.dataset.line || '0');
+        if (ln <= topLine) {
+          best = el;
+        } else {
+          break;
+        }
+      }
+      if (best) {
+        const previewRect = preview.getBoundingClientRect();
+        const elRect = best.getBoundingClientRect();
+        preview.scrollTop += elRect.top - previewRect.top - 16;
+      } else {
+        const max = preview.scrollHeight - preview.clientHeight;
+        if (max > 0) preview.scrollTop = scrollRatio * max;
       }
       releaseSyncSoon();
     }, []);
 
+    // Line-anchored scroll sync from Preview -> CodeMirror
     const handlePreviewScroll = useCallback(() => {
       if (syncingFromRef.current === 'code') return;
       const preview = previewRef.current;
-      if (!preview || !codeRef.current) return;
+      const code = codeRef.current;
+      if (!preview || !code) return;
       syncingFromRef.current = 'preview';
-      const max = preview.scrollHeight - preview.clientHeight;
-      const scrollRatio = max > 0 ? preview.scrollTop / max : 0;
-      codeRef.current.setScrollRatio(scrollRatio);
+
+      const previewRect = preview.getBoundingClientRect();
+      const blocks = preview.querySelectorAll<HTMLElement>('[data-line]');
+      let targetLine = 0;
+      for (const el of Array.from(blocks)) {
+        const rect = el.getBoundingClientRect();
+        if (rect.bottom >= previewRect.top + 12) {
+          targetLine = Number(el.dataset.line || '0');
+          break;
+        }
+      }
+      if (targetLine > 0) {
+        code.scrollToLineTop(targetLine);
+      } else {
+        const max = preview.scrollHeight - preview.clientHeight;
+        code.setScrollRatio(max > 0 ? preview.scrollTop / max : 0);
+      }
       releaseSyncSoon();
     }, []);
+
+    const handlePreviewClick = useCallback(
+      (e: React.MouseEvent<HTMLElement>) => {
+        const target = e.target as HTMLElement;
+        if (target.tagName === 'INPUT' && target.classList.contains('task-checkbox')) {
+          const lineAttr = target.dataset.taskLine;
+          const lineNum = lineAttr ? parseInt(lineAttr, 10) : 0;
+          if (lineNum > 0) {
+            onToggleTaskLine(lineNum, (target as HTMLInputElement).checked);
+          }
+        }
+      },
+      [onToggleTaskLine],
+    );
 
     const startDrag = useCallback((e: React.MouseEvent) => {
       e.preventDefault();
@@ -108,10 +195,22 @@ export const SplitView = forwardRef<SplitViewHandle, SplitViewProps>(
             value={value}
             language={language}
             theme={theme}
+            fontSize={fontSize}
+            tabSize={tabSize}
+            insertSpaces={insertSpaces}
+            lineHeight={lineHeight}
+            fontFamily={fontFamily}
             wordWrap={wordWrap}
+            showWhitespace={showWhitespace}
+            focusMode={focusMode}
+            typewriterMode={typewriterMode}
             readOnly={readOnly}
+            bookmarks={bookmarks}
             onChange={onChange}
             onCursorChange={onCursorChange}
+            onBookmarksChange={onBookmarksChange}
+            onPasteImage={onPasteImage}
+            onRecordMacro={onRecordMacro}
             onScroll={handleCodeScroll}
           />
         </div>
@@ -124,6 +223,7 @@ export const SplitView = forwardRef<SplitViewHandle, SplitViewProps>(
           ref={previewRef}
           className="split-pane split-preview-scroll"
           onScroll={handlePreviewScroll}
+          onClick={handlePreviewClick}
         >
           <article
             className="markdown-preview"

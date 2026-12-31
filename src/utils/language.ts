@@ -1,4 +1,5 @@
 import type { Extension } from '@codemirror/state';
+import { StreamLanguage } from '@codemirror/language';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { cpp } from '@codemirror/lang-cpp';
 import { javascript } from '@codemirror/lang-javascript';
@@ -10,6 +11,13 @@ import { css } from '@codemirror/lang-css';
 import { xml } from '@codemirror/lang-xml';
 import { sql } from '@codemirror/lang-sql';
 import { languages } from '@codemirror/language-data';
+import { yaml } from '@codemirror/legacy-modes/mode/yaml';
+import { toml } from '@codemirror/legacy-modes/mode/toml';
+import { shell } from '@codemirror/legacy-modes/mode/shell';
+import { powerShell } from '@codemirror/legacy-modes/mode/powershell';
+import { properties } from '@codemirror/legacy-modes/mode/properties';
+import { cmake } from '@codemirror/legacy-modes/mode/cmake';
+import { diff } from '@codemirror/legacy-modes/mode/diff';
 import type { LanguageId } from '../types/editor';
 
 export const WYSIWYG_SOFT_LIMIT = 512 * 1024; // 512 KB
@@ -29,10 +37,17 @@ export const LANGUAGE_OPTIONS: LanguageOption[] = [
   { id: 'python', label: 'Python' },
   { id: 'rust', label: 'Rust' },
   { id: 'json', label: 'JSON' },
+  { id: 'yaml', label: 'YAML' },
+  { id: 'toml', label: 'TOML' },
+  { id: 'ini', label: 'INI / Conf' },
   { id: 'html', label: 'HTML' },
   { id: 'css', label: 'CSS' },
   { id: 'xml', label: 'XML' },
   { id: 'sql', label: 'SQL' },
+  { id: 'shell', label: 'Shell / Bash' },
+  { id: 'powershell', label: 'PowerShell' },
+  { id: 'cmake', label: 'CMake / Make' },
+  { id: 'diff', label: 'Diff / Patch' },
 ];
 
 export function getExtension(pathOrName: string): string {
@@ -48,6 +63,14 @@ export function isMarkdownFile(pathOrName: string): boolean {
 }
 
 export function detectLanguage(pathOrName: string): LanguageId {
+  const base = (pathOrName.split(/[/\\]/).pop() ?? pathOrName).toLowerCase();
+  if (base === 'cmakelists.txt' || base === 'makefile' || base === 'gnumakefile') {
+    return 'cmake';
+  }
+  if (base.startsWith('.env') || base === '.gitignore' || base === '.editorconfig') {
+    return 'ini';
+  }
+
   const ext = getExtension(pathOrName);
   switch (ext) {
     case 'md':
@@ -84,6 +107,16 @@ export function detectLanguage(pathOrName: string): LanguageId {
     case 'json':
     case 'jsonc':
       return 'json';
+    case 'yaml':
+    case 'yml':
+      return 'yaml';
+    case 'toml':
+      return 'toml';
+    case 'ini':
+    case 'conf':
+    case 'cfg':
+    case 'properties':
+      return 'ini';
     case 'html':
     case 'htm':
       return 'html';
@@ -99,6 +132,20 @@ export function detectLanguage(pathOrName: string): LanguageId {
       return 'xml';
     case 'sql':
       return 'sql';
+    case 'sh':
+    case 'bash':
+    case 'zsh':
+      return 'shell';
+    case 'ps1':
+    case 'psm1':
+    case 'psd1':
+      return 'powershell';
+    case 'cmake':
+    case 'mk':
+      return 'cmake';
+    case 'diff':
+    case 'patch':
+      return 'diff';
     default:
       return 'plaintext';
   }
@@ -125,6 +172,12 @@ export function getCodeMirrorLanguageExtension(lang: LanguageId): Extension {
       return rust();
     case 'json':
       return json();
+    case 'yaml':
+      return StreamLanguage.define(yaml);
+    case 'toml':
+      return StreamLanguage.define(toml);
+    case 'ini':
+      return StreamLanguage.define(properties);
     case 'html':
       return html();
     case 'css':
@@ -133,6 +186,14 @@ export function getCodeMirrorLanguageExtension(lang: LanguageId): Extension {
       return xml();
     case 'sql':
       return sql();
+    case 'shell':
+      return StreamLanguage.define(shell);
+    case 'powershell':
+      return StreamLanguage.define(powerShell);
+    case 'cmake':
+      return StreamLanguage.define(cmake);
+    case 'diff':
+      return StreamLanguage.define(diff);
     case 'plaintext':
     default:
       return [];

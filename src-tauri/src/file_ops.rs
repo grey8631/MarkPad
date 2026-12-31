@@ -1,3 +1,4 @@
+use base64::Engine as _;
 use chardetng::EncodingDetector;
 use encoding_rs::{Encoding, GB18030, GBK, SHIFT_JIS, UTF_16BE, UTF_16LE, WINDOWS_1252};
 use regex::RegexBuilder;
@@ -5,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::path::Path;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const LARGE_FILE_THRESHOLD: u64 = 10 * 1024 * 1024; // 10 MB
 pub const DEFAULT_CHUNK_SIZE: usize = 512 * 1024; // 512 KB
@@ -18,6 +20,7 @@ pub struct FileData {
     pub encoding: String,
     pub line_ending: String,
     pub size_bytes: u64,
+    pub mtime_ms: Option<u64>,
     pub is_large_file: bool,
     pub chunk_offset: u64,
     pub chunk_length: u64,
@@ -47,6 +50,7 @@ pub struct LargeFileMatch {
 #[serde(rename_all = "camelCase")]
 pub struct SaveResult {
     pub size_bytes: u64,
+    pub mtime_ms: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -56,6 +60,47 @@ pub struct DirEntryInfo {
     pub path: String,
     pub is_dir: bool,
     pub size_bytes: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileSearchMatch {
+    pub path: String,
+    pub relative_path: String,
+    pub file_name: String,
+    pub line_number: u64,
+    pub col: usize,
+    pub preview: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchInFilesResult {
+    pub matches: Vec<FileSearchMatch>,
+    pub scanned_files: usize,
+    pub truncated: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReplaceInFilesResult {
+    pub replaced_files: usize,
+    pub replaced_count: usize,
+    pub modified_paths: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PastedImageResult {
+    pub relative_path: String,
+    pub absolute_path: String,
+}
+
+fn file_mtime_ms(path: &Path) -> Option<u64> {
+    let meta = fs::metadata(path).ok()?;
+    let modified = meta.modified().ok()?;
+    let dur = modified.duration_since(UNIX_EPOCH).ok()?;
+    Some(dur.as_millis() as u64)
 }
 
 pub fn normalize_encoding_label(label: &str) -> &'static str {
@@ -407,6 +452,7 @@ pub fn open_file(path: String, forced_encoding: Option<String>) -> Result<FileDa
 
         let chunk = read_chunk_internal(&path, 0, DEFAULT_CHUNK_SIZE, &encoding)?;
 
+        let mtime_ms = file_mtime_ms(p);
         return Ok(FileData {
             path,
             name,
@@ -414,6 +460,7 @@ pub fn open_file(path: String, forced_encoding: Option<String>) -> Result<FileDa
             encoding,
             line_ending,
             size_bytes,
+            mtime_ms,
             is_large_file: true,
             chunk_offset: chunk.offset,
             chunk_length: chunk.byte_length,
@@ -432,6 +479,7 @@ pub fn open_file(path: String, forced_encoding: Option<String>) -> Result<FileDa
     let line_ending = detect_line_ending(&raw_text).to_string();
     let content = normalize_to_lf(&raw_text);
 
+    let mtime_ms = file_mtime_ms(p);
     Ok(FileData {
         path,
         name,
@@ -439,6 +487,7 @@ pub fn open_file(path: String, forced_encoding: Option<String>) -> Result<FileDa
         encoding,
         line_ending,
         size_bytes,
+        mtime_ms,
         is_large_file: false,
         chunk_offset: 0,
         chunk_length: size_bytes,
@@ -498,6 +547,7 @@ pub fn save_file(
 
     Ok(SaveResult {
         size_bytes: bytes.len() as u64,
+        mtime_ms: file_mtime_ms(Path::new(&path)),
     })
 }
 
@@ -540,6 +590,454 @@ pub fn get_startup_files() -> Vec<String> {
         .filter(|arg| !arg.starts_with('-'))
         .filter(|arg| Path::new(arg).is_file())
         .collect()
+}
+
+const SKIP_DIRS: &[&str] = &[
+    ".git",
+    "node_modules",
+    "target",
+    "dist",
+    "build",
+    ".idea",
+    ".vscode",
+    "__pycache__",
+    "objects",
+    "listings",
+    "markpad_data",
+];
+
+const MAX_SEARCH_FILE_SIZE: u64 = 5 * 1024 * 1024; // 5 MB
+
+fn parse_filter_patterns(file_filter: &str) -> Vec<String> {
+    file_filter
+        .split(|c| c == ';' || c == ',')
+        .map(|s| s.trim().to_lowercase())
+        .filter(|s| !s.is_empty() && s != "*" && s != "*.*")
+        .collect()
+}
+
+fn matches_filter(file_name: &str, patterns: &[String]) -> bool {
+    if patterns.is_empty() {
+        return true;
+    }
+    let lower = file_name.to_lowercase();
+    for pat in patterns {
+        if let Some(ext) = pat.strip_prefix("*.") {
+            if lower.ends_with(&format!(".{ext}")) {
+                return true;
+            }
+        } else if let Some(ext) = pat.strip_prefix('.') {
+            if lower.ends_with(&format!(".{ext}")) {
+                return true;
+            }
+        } else if lower.ends_with(&format!(".{pat}")) || lower == *pat {
+            return true;
+        }
+    }
+    false
+}
+
+fn looks_binary(bytes: &[u8]) -> bool {
+    if bytes.starts_with(&[0xFF, 0xFE]) || bytes.starts_with(&[0xFE, 0xFF]) {
+        return false;
+    }
+    let check_len = bytes.len().min(4096);
+    bytes[..check_len].contains(&0)
+}
+
+fn walk_and_search(
+    root: &Path,
+    dir: &Path,
+    re: &regex::Regex,
+    patterns: &[String],
+    limit: usize,
+    out: &mut SearchInFilesResult,
+) {
+    if out.truncated {
+        return;
+    }
+    let entries = match fs::read_dir(dir) {
+        Ok(e) => e,
+        Err(_) => return,
+    };
+
+    let mut dirs = Vec::new();
+    let mut files = Vec::new();
+    for entry in entries.flatten() {
+        let p = entry.path();
+        let meta = match entry.metadata() {
+            Ok(m) => m,
+            Err(_) => continue,
+        };
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if meta.is_dir() {
+            if !SKIP_DIRS.contains(&name.to_lowercase().as_str()) {
+                dirs.push(p);
+            }
+        } else if meta.is_file() && meta.len() <= MAX_SEARCH_FILE_SIZE {
+            if matches_filter(&name, patterns) {
+                files.push((p, name));
+            }
+        }
+    }
+
+    files.sort_by(|a, b| a.1.to_lowercase().cmp(&b.1.to_lowercase()));
+    dirs.sort();
+
+    for (path, file_name) in files {
+        if out.truncated {
+            return;
+        }
+        let bytes = match fs::read(&path) {
+            Ok(b) => b,
+            Err(_) => continue,
+        };
+        if looks_binary(&bytes) {
+            continue;
+        }
+        out.scanned_files += 1;
+
+        let encoding = detect_encoding(&bytes);
+        let text = normalize_to_lf(&decode_bytes(&bytes, encoding));
+        let rel = path
+            .strip_prefix(root)
+            .unwrap_or(&path)
+            .to_string_lossy()
+            .into_owned();
+        let full_str = path.to_string_lossy().into_owned();
+
+        for (idx, line) in text.split('\n').enumerate() {
+            if let Some(m) = re.find(line) {
+                let col = line[..m.start()].chars().count() + 1;
+                let preview = if line.chars().count() > 160 {
+                    let s: String = line.chars().take(160).collect();
+                    format!("{s}…")
+                } else {
+                    line.to_string()
+                };
+                out.matches.push(FileSearchMatch {
+                    path: full_str.clone(),
+                    relative_path: rel.clone(),
+                    file_name: file_name.clone(),
+                    line_number: (idx + 1) as u64,
+                    col,
+                    preview,
+                });
+                if out.matches.len() >= limit {
+                    out.truncated = true;
+                    return;
+                }
+            }
+        }
+    }
+
+    for sub in dirs {
+        walk_and_search(root, &sub, re, patterns, limit, out);
+        if out.truncated {
+            return;
+        }
+    }
+}
+
+pub fn search_in_files_internal(
+    dir: &str,
+    query: &str,
+    file_filter: &str,
+    is_regex: bool,
+    case_sensitive: bool,
+    max_results: usize,
+) -> Result<SearchInFilesResult, String> {
+    if query.is_empty() {
+        return Ok(SearchInFilesResult {
+            matches: Vec::new(),
+            scanned_files: 0,
+            truncated: false,
+        });
+    }
+    let root = Path::new(dir);
+    if !root.is_dir() {
+        return Err("所选搜索目录不存在".to_string());
+    }
+
+    let pattern = if is_regex {
+        query.to_string()
+    } else {
+        regex::escape(query)
+    };
+    let re = RegexBuilder::new(&pattern)
+        .case_insensitive(!case_sensitive)
+        .build()
+        .map_err(|e| format!("正则表达式无效: {e}"))?;
+
+    let patterns = parse_filter_patterns(file_filter);
+    let limit = max_results.max(1).min(2000);
+    let mut out = SearchInFilesResult {
+        matches: Vec::new(),
+        scanned_files: 0,
+        truncated: false,
+    };
+
+    walk_and_search(root, root, &re, &patterns, limit, &mut out);
+    Ok(out)
+}
+
+#[tauri::command]
+pub fn search_in_files(
+    dir: String,
+    query: String,
+    file_filter: String,
+    is_regex: bool,
+    case_sensitive: bool,
+    max_results: Option<usize>,
+) -> Result<SearchInFilesResult, String> {
+    search_in_files_internal(
+        &dir,
+        &query,
+        &file_filter,
+        is_regex,
+        case_sensitive,
+        max_results.unwrap_or(500),
+    )
+}
+
+#[tauri::command]
+pub fn reveal_in_explorer(path: String) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        std::process::Command::new("explorer")
+            .arg(format!("/select,{path}"))
+            .spawn()
+            .map_err(|e| format!("无法打开资源管理器: {e}"))?;
+        return Ok(());
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = path;
+        Err("当前系统暂不支持在资源管理器中定位".to_string())
+    }
+}
+
+#[tauri::command]
+pub fn set_always_on_top(window: tauri::Window, always_on_top: bool) -> Result<(), String> {
+    window
+        .set_always_on_top(always_on_top)
+        .map_err(|e| format!("设置窗口置顶失败: {e}"))
+}
+
+#[tauri::command]
+pub fn get_file_mtime(path: String) -> Result<Option<u64>, String> {
+    let p = Path::new(&path);
+    if !p.exists() {
+        return Ok(None);
+    }
+    Ok(file_mtime_ms(p))
+}
+
+fn walk_and_replace(
+    dir: &Path,
+    re: &regex::Regex,
+    replace_text: &str,
+    patterns: &[String],
+    out: &mut ReplaceInFilesResult,
+) {
+    let entries = match fs::read_dir(dir) {
+        Ok(e) => e,
+        Err(_) => return,
+    };
+
+    let mut dirs = Vec::new();
+    let mut files = Vec::new();
+    for entry in entries.flatten() {
+        let p = entry.path();
+        let meta = match entry.metadata() {
+            Ok(m) => m,
+            Err(_) => continue,
+        };
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if meta.is_dir() {
+            if !SKIP_DIRS.contains(&name.to_lowercase().as_str()) {
+                dirs.push(p);
+            }
+        } else if meta.is_file() && meta.len() <= MAX_SEARCH_FILE_SIZE {
+            if matches_filter(&name, patterns) {
+                files.push(p);
+            }
+        }
+    }
+
+    for path in files {
+        let bytes = match fs::read(&path) {
+            Ok(b) => b,
+            Err(_) => continue,
+        };
+        if looks_binary(&bytes) {
+            continue;
+        }
+        let encoding = detect_encoding(&bytes);
+        let raw_text = decode_bytes(&bytes, encoding);
+        let line_ending = detect_line_ending(&raw_text);
+        let lf = normalize_to_lf(&raw_text);
+
+        let count = re.find_iter(&lf).count();
+        if count == 0 {
+            continue;
+        }
+        let replaced = re.replace_all(&lf, replace_text);
+        let with_eol = apply_line_ending(&replaced, line_ending);
+        let out_bytes = encode_text(&with_eol, encoding);
+        if fs::write(&path, &out_bytes).is_ok() {
+            out.replaced_files += 1;
+            out.replaced_count += count;
+            out.modified_paths
+                .push(path.to_string_lossy().into_owned());
+        }
+    }
+
+    for sub in dirs {
+        walk_and_replace(&sub, re, replace_text, patterns, out);
+    }
+}
+
+pub fn replace_in_files_internal(
+    dir: &str,
+    query: &str,
+    replace_text: &str,
+    file_filter: &str,
+    is_regex: bool,
+    case_sensitive: bool,
+) -> Result<ReplaceInFilesResult, String> {
+    if query.is_empty() {
+        return Ok(ReplaceInFilesResult {
+            replaced_files: 0,
+            replaced_count: 0,
+            modified_paths: Vec::new(),
+        });
+    }
+    let root = Path::new(dir);
+    if !root.is_dir() {
+        return Err("所选目录不存在".to_string());
+    }
+    let pattern = if is_regex {
+        query.to_string()
+    } else {
+        regex::escape(query)
+    };
+    let re = RegexBuilder::new(&pattern)
+        .case_insensitive(!case_sensitive)
+        .build()
+        .map_err(|e| format!("正则表达式无效: {e}"))?;
+
+    let patterns = parse_filter_patterns(file_filter);
+    let mut out = ReplaceInFilesResult {
+        replaced_files: 0,
+        replaced_count: 0,
+        modified_paths: Vec::new(),
+    };
+    let repl = if is_regex {
+        replace_text.to_string()
+    } else {
+        replace_text.replace('$', "$$")
+    };
+    walk_and_replace(root, &re, &repl, &patterns, &mut out);
+    Ok(out)
+}
+
+#[tauri::command]
+pub fn replace_in_files(
+    dir: String,
+    query: String,
+    replace_text: String,
+    file_filter: String,
+    is_regex: bool,
+    case_sensitive: bool,
+) -> Result<ReplaceInFilesResult, String> {
+    replace_in_files_internal(
+        &dir,
+        &query,
+        &replace_text,
+        &file_filter,
+        is_regex,
+        case_sensitive,
+    )
+}
+
+pub fn save_pasted_image_internal(
+    doc_path: Option<&str>,
+    base64_data: &str,
+    ext: &str,
+) -> Result<PastedImageResult, String> {
+    let clean_ext = match ext.trim().trim_start_matches('.').to_lowercase().as_str() {
+        "jpg" | "jpeg" => "jpg",
+        "gif" => "gif",
+        "webp" => "webp",
+        "bmp" => "bmp",
+        _ => "png",
+    };
+
+    let b64 = match base64_data.split_once(";base64,") {
+        Some((_, tail)) => tail,
+        None => base64_data,
+    }
+    .trim();
+
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(b64)
+        .map_err(|e| format!("图片数据解码失败: {e}"))?;
+
+    let ts = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let filename = format!("img_{ts}.{clean_ext}");
+
+    if let Some(dp) = doc_path.filter(|s| !s.trim().is_empty()) {
+        if let Some(parent) = Path::new(dp).parent() {
+            if !parent.as_os_str().is_empty() {
+                let assets_dir = parent.join("assets");
+                fs::create_dir_all(&assets_dir)
+                    .map_err(|e| format!("无法创建 assets 目录: {e}"))?;
+                let abs = assets_dir.join(&filename);
+                fs::write(&abs, &bytes).map_err(|e| format!("保存图片失败: {e}"))?;
+                return Ok(PastedImageResult {
+                    relative_path: format!("assets/{filename}"),
+                    absolute_path: abs.to_string_lossy().into_owned(),
+                });
+            }
+        }
+    }
+
+    let fallback_dir = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|d| d.join("markpad_data").join("pasted_images")))
+        .unwrap_or_else(|| std::env::temp_dir().join("markpad_images"));
+    fs::create_dir_all(&fallback_dir).map_err(|e| format!("无法创建图片缓存目录: {e}"))?;
+    let abs = fallback_dir.join(&filename);
+    fs::write(&abs, &bytes).map_err(|e| format!("保存图片失败: {e}"))?;
+    let abs_str = abs.to_string_lossy().into_owned();
+    Ok(PastedImageResult {
+        relative_path: abs_str.clone(),
+        absolute_path: abs_str,
+    })
+}
+
+#[tauri::command]
+pub fn save_pasted_image(
+    doc_path: Option<String>,
+    base64_data: String,
+    ext: String,
+) -> Result<PastedImageResult, String> {
+    save_pasted_image_internal(doc_path.as_deref(), &base64_data, &ext)
+}
+
+#[tauri::command]
+pub fn read_file_base64(path: String) -> Result<String, String> {
+    let p = Path::new(&path);
+    let meta = fs::metadata(p).map_err(|e| format!("无法读取文件信息: {e}"))?;
+    if meta.len() > 10 * 1024 * 1024 {
+        return Err("文件超过 10 MB，跳过内嵌".to_string());
+    }
+    let bytes = fs::read(p).map_err(|e| format!("读取文件失败: {e}"))?;
+    Ok(base64::engine::general_purpose::STANDARD.encode(&bytes))
 }
 
 #[cfg(test)]
@@ -637,5 +1135,96 @@ mod tests {
         assert_eq!(literal[0].line_number, 3);
 
         let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn test_search_in_files_utf8_gbk_and_filter() {
+        let dir = Path::new(&temp_path("fif")).to_path_buf();
+        let nm = dir.join("node_modules");
+        fs::create_dir_all(&nm).unwrap();
+
+        let md_file = dir.join("note.md");
+        fs::write(&md_file, "# FreeRTOS 笔记\nHAL_GPIO_TogglePin example\n".as_bytes()).unwrap();
+
+        let c_file = dir.join("main.c");
+        let gbk_bytes = encode_text("// 中文注释：定时器初始化\nHAL_GPIO_TogglePin(LED);\n", "GBK");
+        fs::write(&c_file, &gbk_bytes).unwrap();
+
+        let ignored = nm.join("ignored.c");
+        fs::write(&ignored, "HAL_GPIO_TogglePin(IGNORED);\n".as_bytes()).unwrap();
+
+        let all = search_in_files_internal(
+            &dir.to_string_lossy(),
+            "HAL_GPIO_TogglePin",
+            "",
+            false,
+            true,
+            50,
+        )
+        .unwrap();
+        assert_eq!(all.scanned_files, 2);
+        assert_eq!(all.matches.len(), 2);
+
+        let c_only = search_in_files_internal(
+            &dir.to_string_lossy(),
+            "定时器初始化",
+            "*.c;*.h",
+            false,
+            false,
+            50,
+        )
+        .unwrap();
+        assert_eq!(c_only.scanned_files, 1);
+        assert_eq!(c_only.matches.len(), 1);
+        assert_eq!(c_only.matches[0].file_name, "main.c");
+        assert_eq!(c_only.matches[0].line_number, 1);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_replace_in_files_preserves_gbk_and_crlf() {
+        let dir = Path::new(&temp_path("rif")).to_path_buf();
+        fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("demo.c");
+        let original = "// 中文日志\r\nOLD_TOKEN();\r\nOLD_TOKEN();\r\n";
+        let bytes = encode_text(original, "GBK");
+        fs::write(&file, &bytes).unwrap();
+
+        let res = replace_in_files_internal(
+            &dir.to_string_lossy(),
+            "OLD_TOKEN",
+            "NEW_TOKEN",
+            "*.c",
+            false,
+            true,
+        )
+        .unwrap();
+        assert_eq!(res.replaced_files, 1);
+        assert_eq!(res.replaced_count, 2);
+
+        let after_bytes = fs::read(&file).unwrap();
+        assert_eq!(detect_encoding(&after_bytes), "GBK");
+        let after_text = decode_bytes(&after_bytes, "GBK");
+        assert_eq!(after_text, "// 中文日志\r\nNEW_TOKEN();\r\nNEW_TOKEN();\r\n");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_save_pasted_image_creates_assets_file() {
+        let dir = Path::new(&temp_path("img")).to_path_buf();
+        fs::create_dir_all(&dir).unwrap();
+        let doc = dir.join("note.md");
+        fs::write(&doc, b"# test").unwrap();
+
+        // 1x1 transparent PNG
+        let png_b64 = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
+        let res = save_pasted_image_internal(Some(&doc.to_string_lossy()), png_b64, "png").unwrap();
+        assert!(res.relative_path.starts_with("assets/img_"));
+        assert!(res.relative_path.ends_with(".png"));
+        assert!(Path::new(&res.absolute_path).is_file());
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

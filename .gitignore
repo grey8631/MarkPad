@@ -8,6 +8,9 @@ dist/
 src-tauri/target/
 src-tauri/gen/schemas/
 
+# Portable session data
+markpad_data/
+
 # Logs & temp files
 *.log
 npm-debug.log*

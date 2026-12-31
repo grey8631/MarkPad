@@ -1,6 +1,6 @@
 [package]
 name = "markpad"
-version = "0.1.0"
+version = "0.3.0"
 description = "Lightweight text, code & WYSIWYG Markdown desktop editor"
 authors = ["MarkPad"]
 edition = "2021"
@@ -13,13 +13,18 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = [] }
+tauri = { version = "2", features = ["protocol-asset"] }
 tauri-plugin-dialog = "2"
+tauri-plugin-single-instance = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 encoding_rs = "0.8"
 chardetng = "0.1"
 regex = "1"
+base64 = "0.22"
+
+[target.'cfg(windows)'.dependencies]
+winreg = "0.55"
 
 [profile.release]
 panic = "abort"

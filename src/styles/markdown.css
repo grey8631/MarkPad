@@ -1,12 +1,38 @@
 /* Clean Markdown Preview & Milkdown Crepe overrides */
 
 .markdown-preview {
-  max-width: 820px;
+  max-width: var(--markdown-max-width, 840px);
   margin: 0 auto;
   color: var(--text-primary);
-  line-height: 1.78;
-  font-size: 15px;
+  font-family: var(--prose-font-family, 'Segoe UI', 'Microsoft YaHei', sans-serif);
+  line-height: var(--editor-line-height, 1.72);
+  font-size: calc(var(--editor-font-size, 14px) + 1px);
   word-wrap: break-word;
+}
+
+.md-frontmatter {
+  border: 1px solid var(--border-color);
+  background: var(--code-bg);
+  border-radius: 7px;
+  padding: 10px 14px;
+  margin-bottom: 18px;
+  font-size: 13px;
+}
+
+.md-fm-row {
+  display: flex;
+  gap: 10px;
+  padding: 2px 0;
+}
+
+.md-fm-key {
+  font-weight: 600;
+  color: var(--accent);
+  min-width: 92px;
+}
+
+.md-fm-val {
+  color: var(--text-secondary);
 }
 
 .markdown-preview h1,
@@ -219,13 +245,14 @@
 }
 
 .wysiwyg-host .milkdown .ProseMirror {
-  max-width: 860px;
+  max-width: var(--markdown-max-width, 860px);
   margin: 0 auto;
   padding: 36px 56px 120px !important;
   min-height: calc(100vh - 140px);
   outline: none;
-  font-size: 15px;
-  line-height: 1.78;
+  font-family: var(--prose-font-family, 'Segoe UI', 'Microsoft YaHei', sans-serif);
+  font-size: calc(var(--editor-font-size, 14px) + 1px);
+  line-height: var(--editor-line-height, 1.72);
 }
 
 .wysiwyg-host .milkdown .ProseMirror h1 {
